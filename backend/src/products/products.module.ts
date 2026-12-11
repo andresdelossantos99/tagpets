@@ -8,6 +8,6 @@ import { ProductPersonalizationService } from './product-personalization.service
   imports: [PrismaModule],
   controllers: [ProductsController],
   providers: [ProductsService, ProductPersonalizationService],
-  exports: [ProductPersonalizationService],
+  exports: [ProductsService, ProductPersonalizationService],
 })
 export class ProductsModule {}

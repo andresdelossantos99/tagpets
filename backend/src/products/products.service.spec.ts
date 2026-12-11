@@ -421,4 +421,55 @@ describe('ProductsService', () => {
     const [updateArgs] = prismaMock.product.update.mock.calls[0];
     expect(updateArgs.data.personalizationConfig).toBeUndefined();
   });
+
+  // ---------- Etapa 7 ----------
+  it('findForCheckout deduplica los IDs antes de consultar', async () => {
+    prismaMock.product.findMany.mockResolvedValue([]);
+
+    await service.findForCheckout(['id-a', 'id-b', 'id-a']);
+
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['id-a', 'id-b'] } },
+      }),
+    );
+  });
+  it('findForCheckout consulta solamente los campos necesarios para el checkout', async () => {
+    prismaMock.product.findMany.mockResolvedValue([]);
+
+    await service.findForCheckout(['id-a']);
+
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['id-a'] } },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        price: true,
+        stock: true,
+        active: true,
+        personalizationConfig: true,
+      },
+    });
+  });
+
+  it('findForCheckout devuelve los productos encontrados', async () => {
+    const found = [
+      {
+        id: 'id-a',
+        name: 'Chapita redonda',
+        sku: 'CHR-001',
+        price: new Prisma.Decimal('1999.99'),
+        stock: 10,
+        active: true,
+        personalizationConfig: null,
+      },
+    ];
+    prismaMock.product.findMany.mockResolvedValue(found);
+
+    const result = await service.findForCheckout(['id-a']);
+
+    expect(result).toEqual(found);
+  });
 });

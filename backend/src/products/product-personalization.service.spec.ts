@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { ProductPersonalizationService } from './product-personalization.service';
 import { ProductPersonalizationConfigDto } from './dto/product-personalization-config.dto';
 
@@ -307,6 +310,168 @@ describe('ProductPersonalizationService', () => {
         expect(result?.['__proto__']).toBe('valor');
         expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
       });
+    });
+  });
+
+  describe('validateStoredPayload', () => {
+    const invalidStructures: Array<[string, unknown]> = [
+      ['enabled no booleano', { enabled: 'yes', fields: [] }],
+      ['fields ausente', { enabled: true }],
+      ['fields no es array', { enabled: true, fields: 'nope' }],
+      ['fields con un elemento no objeto', { enabled: true, fields: ['x'] }],
+      [
+        'type inválido',
+        {
+          enabled: true,
+          fields: [{ key: 'x', label: 'X', type: 'email', required: true }],
+        },
+      ],
+      [
+        'key vacía',
+        {
+          enabled: true,
+          fields: [{ key: '', label: 'X', type: 'text', required: true }],
+        },
+      ],
+      [
+        'maxLength null',
+        {
+          enabled: true,
+          fields: [
+            {
+              key: 'x',
+              label: 'X',
+              type: 'text',
+              required: true,
+              maxLength: null,
+            },
+          ],
+        },
+      ],
+      [
+        'maxLength 0',
+        {
+          enabled: true,
+          fields: [
+            {
+              key: 'x',
+              label: 'X',
+              type: 'text',
+              required: true,
+              maxLength: 0,
+            },
+          ],
+        },
+      ],
+      [
+        'propiedad desconocida dentro de un field',
+        {
+          enabled: true,
+          fields: [
+            {
+              key: 'x',
+              label: 'X',
+              type: 'text',
+              required: true,
+              placeholder: 'p',
+            },
+          ],
+        },
+      ],
+      [
+        'propiedad desconocida en la raíz',
+        {
+          enabled: true,
+          fields: [{ key: 'x', label: 'X', type: 'text', required: true }],
+          extra: 1,
+        },
+      ],
+      ['config es un array', []],
+      ['config es un string', 'texto'],
+      ['config es un número', 123],
+      ['config es un boolean', true],
+    ];
+
+    it('config almacenada null + payload ausente -> válido', () => {
+      expect(service.validateStoredPayload(null, undefined)).toBeUndefined();
+      expect(service.validateStoredPayload(null, null)).toBeUndefined();
+      expect(service.validateStoredPayload(null, {})).toBeUndefined();
+    });
+
+    it('config almacenada undefined + payload ausente -> válido', () => {
+      expect(
+        service.validateStoredPayload(undefined, undefined),
+      ).toBeUndefined();
+    });
+
+    it('config almacenada null + payload con campos -> BadRequestException', () => {
+      expect(() =>
+        service.validateStoredPayload(null, { petName: 'Milo' }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('config almacenada válida como plain object + payload válido -> válido', () => {
+      const stored = JSON.parse(JSON.stringify(validConfig)) as unknown;
+
+      const result = service.validateStoredPayload(stored, {
+        petName: 'Milo',
+        phone: '2804123456',
+      });
+
+      expect(result).toEqual({ petName: 'Milo', phone: '2804123456' });
+    });
+
+    it('config almacenada válida + payload inválido -> BadRequestException (no InternalServerError)', () => {
+      expect(() =>
+        service.validateStoredPayload(validConfig, { petName: 'Milo' }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('config almacenada con enabled=false + payload con campos -> BadRequestException', () => {
+      expect(() =>
+        service.validateStoredPayload(disabledConfig, { petName: 'Milo' }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('config almacenada con enabled=false + payload ausente -> válido', () => {
+      expect(
+        service.validateStoredPayload(disabledConfig, undefined),
+      ).toBeUndefined();
+    });
+
+    it.each(invalidStructures)(
+      'config almacenada con estructura inválida (%s) -> InternalServerErrorException',
+      (_label, config) => {
+        expect(() => service.validateStoredPayload(config, {})).toThrow(
+          InternalServerErrorException,
+        );
+      },
+    );
+
+    it('el error por config corrupta usa un mensaje técnico genérico', () => {
+      expect(() =>
+        service.validateStoredPayload({ enabled: 'yes', fields: [] }, {}),
+      ).toThrow('La configuración de personalización del producto es inválida');
+    });
+
+    it('config almacenada con keys duplicadas -> InternalServerErrorException', () => {
+      const stored = {
+        enabled: true,
+        fields: [
+          { key: 'petName', label: 'A', type: 'text', required: true },
+          { key: 'petName', label: 'B', type: 'text', required: false },
+        ],
+      };
+
+      expect(() =>
+        service.validateStoredPayload(stored, { petName: 'Milo' }),
+      ).toThrow(InternalServerErrorException);
+    });
+
+    it('config almacenada con enabled=true y fields vacío -> InternalServerErrorException', () => {
+      expect(() =>
+        service.validateStoredPayload({ enabled: true, fields: [] }, {}),
+      ).toThrow(InternalServerErrorException);
     });
   });
 });

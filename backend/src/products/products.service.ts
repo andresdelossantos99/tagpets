@@ -54,6 +54,20 @@ const PRODUCT_WITH_CATEGORY_SELECT: Prisma.ProductSelect = {
   },
 };
 
+const PRODUCT_CHECKOUT_SELECT = {
+  id: true,
+  name: true,
+  sku: true,
+  price: true,
+  stock: true,
+  active: true,
+  personalizationConfig: true,
+} satisfies Prisma.ProductSelect;
+
+export type ProductForCheckout = Prisma.ProductGetPayload<{
+  select: typeof PRODUCT_CHECKOUT_SELECT;
+}>;
+
 function toPersonalizationConfigJson(
   config: ProductPersonalizationConfigDto,
 ): Prisma.InputJsonValue {
@@ -139,6 +153,15 @@ export class ProductsService {
       data,
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  async findForCheckout(productIds: string[]): Promise<ProductForCheckout[]> {
+    const uniqueIds = Array.from(new Set(productIds));
+
+    return this.prisma.product.findMany({
+      where: { id: { in: uniqueIds } },
+      select: PRODUCT_CHECKOUT_SELECT,
+    });
   }
 
   async create(dto: CreateProductDto) {

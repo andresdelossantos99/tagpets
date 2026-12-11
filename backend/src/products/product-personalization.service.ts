@@ -1,16 +1,30 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { ProductPersonalizationConfigDto } from './dto/product-personalization-config.dto';
 
+const INVALID_STORED_CONFIG_MESSAGE =
+  'La configuración de personalización del producto es inválida';
+
 /**
- * Semántica de retorno de validatePayload:
+ * Semántica de retorno de validatePayload / validateStoredPayload:
  * - undefined: no hay nada que persistir (el producto no admite personalización
  *   y el payload estaba ausente, era null o era un objeto plano vacío).
  * - Record<string, string>: payload válido, con exactamente los valores
  *   recibidos para cada field definido (sin transformarlos).
  * Cualquier otro caso lanza BadRequestException.
  *
- * El payload es una entrada externa no confiable (en Checkout llegará desde
+ * El payload es una entrada externa no confiable (en Checkout llega desde
  * JSON), por eso se recibe como `unknown` y este servicio determina su forma.
+ *
+ * validateStoredPayload recibe además la configuración tal como se persistió
+ * (Json de Prisma, es decir `unknown`). Si esa configuración no tiene la forma
+ * esperada, el problema no es del comprador: se lanza
+ * InternalServerErrorException.
  */
 @Injectable()
 export class ProductPersonalizationService {
@@ -29,6 +43,13 @@ export class ProductPersonalizationService {
         'La configuración de personalización tiene keys duplicadas',
       );
     }
+  }
+
+  validateStoredPayload(
+    config: unknown,
+    payload: unknown,
+  ): Record<string, string> | undefined {
+    return this.validatePayload(this.parseStoredConfig(config), payload);
   }
 
   validatePayload(
@@ -114,6 +135,39 @@ export class ProductPersonalizationService {
     }
 
     return Object.fromEntries(entries);
+  }
+
+  private parseStoredConfig(
+    config: unknown,
+  ): ProductPersonalizationConfigDto | undefined {
+    if (config === undefined || config === null) {
+      return undefined;
+    }
+
+    if (!this.isPlainObject(config)) {
+      throw new InternalServerErrorException(INVALID_STORED_CONFIG_MESSAGE);
+    }
+
+    const instance = plainToInstance(ProductPersonalizationConfigDto, config);
+    const errors = validateSync(instance, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+    if (errors.length > 0) {
+      throw new InternalServerErrorException(INVALID_STORED_CONFIG_MESSAGE);
+    }
+
+    try {
+      this.assertValidConfig(instance);
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw new InternalServerErrorException(INVALID_STORED_CONFIG_MESSAGE);
+      }
+      throw error;
+    }
+
+    return instance;
   }
 
   private isPlainObject(value: unknown): value is Record<string, unknown> {
