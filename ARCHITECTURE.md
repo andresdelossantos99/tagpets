@@ -32,6 +32,7 @@ El sistema es un monolito modular: una API NestJS con módulos bien separados y 
 El cliente no necesita registrarse para comprar.
 
 Motivos:
+
 - reduce fricción;
 - ayuda al objetivo de compra rápida;
 - evita desarrollar recuperación de contraseña, emails de activación y perfiles antes de necesitarlos.
@@ -43,6 +44,7 @@ Solo los administradores tienen autenticación en el MVP.
 El carrito se guarda en `localStorage`.
 
 El backend recibe únicamente:
+
 - IDs de producto;
 - cantidad;
 - personalización.
@@ -68,7 +70,7 @@ obtain/validate shipping
    |
 create pending order
    |
-create Mercado Pago preference
+create Mercado Pago order (checkout_url)
    |
 return checkout data
 ```
@@ -76,8 +78,12 @@ return checkout data
 ### Mercado Pago
 
 Se utilizará Checkout Pro en la primera versión.
+La integración usa la **Orders API** de Mercado Pago (`POST /v1/orders`, `type=online`, `processing_mode=manual`) mediante el SDK oficial `mercadopago`, utilizado únicamente desde el backend. No se utiliza la Preferences API.
+
+El backend crea la order de Mercado Pago y recibe un `checkout_url`; el frontend redirige al comprador a esa URL. La clave de idempotencia de la creación es el `Order.id` local y el `external_reference` es el `Order.orderNumber`.
 
 Razones:
+
 - integración más simple;
 - menor superficie de seguridad;
 - no se procesan tarjetas directamente en nuestra aplicación.
@@ -103,7 +109,9 @@ De esta forma el dominio no queda acoplado a Correo Argentino, Andreani, OCA u o
 ## 3. Módulos backend
 
 ### products
+
 Responsable de:
+
 - productos;
 - imágenes;
 - precios;
@@ -112,14 +120,18 @@ Responsable de:
 - configuración de personalización.
 
 ### categories
+
 Responsable de:
+
 - categorías;
 - slugs;
 - orden de visualización;
 - activación/desactivación.
 
 ### orders
+
 Responsable de:
+
 - creación de pedidos;
 - snapshots;
 - estados;
@@ -127,24 +139,31 @@ Responsable de:
 - datos de comprador y dirección.
 
 ### payments
+
 Responsable de:
-- creación de preferencias;
+
+- creación de orders de Mercado Pago (Checkout Pro);
 - webhooks;
 - eventos de pago;
 - idempotencia;
 - actualización de `Payment` y `Order`.
 
 ### shipping
+
 Responsable de:
+
 - cotizaciones;
 - normalización de opciones de envío;
 - integración con proveedor.
 
 ### auth
+
 Responsable únicamente de administradores en el MVP.
 
 ### settings
+
 Responsable de:
+
 - WhatsApp;
 - redes sociales;
 - email de contacto;
@@ -187,21 +206,27 @@ ADMIN PREPARES ORDER
 ## 5. Reglas de integridad
 
 ### Precio
+
 El frontend nunca decide el precio final.
 
 ### Personalización
+
 Debe validarse en backend y persistirse como snapshot en `OrderItem`.
 
 ### Pago
+
 El redirect de Mercado Pago no confirma una compra. La confirmación final depende del webhook o de una verificación server-to-server.
 
 ### Webhook
+
 Cada evento externo debe poder procesarse más de una vez sin duplicar efectos.
 
 ### Stock
+
 El descuento ocurre al confirmar pago, dentro de una transacción y con verificación de stock.
 
 ### Borrado
+
 Los productos comprados nunca deben desaparecer de pedidos históricos. Se prefieren `active=false` o soft delete.
 
 ---

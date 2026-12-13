@@ -5,6 +5,7 @@
 Cada etapa debe ser pequeña, comprobable y autocontenida.
 
 Antes de pedir una nueva etapa a Claude:
+
 1. ejecutar el proyecto;
 2. probar manualmente la etapa actual;
 3. corregir errores;
@@ -15,6 +16,7 @@ Antes de pedir una nueva etapa a Claude:
 ## Etapa 0 — Inicialización
 
 Objetivo:
+
 - crear repositorio;
 - crear `backend/`;
 - crear `frontend/`;
@@ -30,6 +32,7 @@ No implementar negocio.
 ## Etapa 1 — Bootstrap de NestJS
 
 Objetivo:
+
 - crear backend NestJS;
 - TypeScript strict;
 - configuración por variables de entorno;
@@ -46,6 +49,7 @@ No agregar Prisma todavía.
 ## Etapa 2 — PostgreSQL + Prisma + modelo base
 
 Objetivo:
+
 - instalar Prisma;
 - configurar PostgreSQL;
 - crear schema inicial;
@@ -54,6 +58,7 @@ Objetivo:
 - verificar conexión.
 
 Modelos iniciales:
+
 - AdminUser
 - Category
 - Product
@@ -71,6 +76,7 @@ Modelos iniciales:
 ## Etapa 3 — Catálogo: categorías
 
 Objetivo:
+
 - módulo categories;
 - endpoints públicos de lectura;
 - CRUD administrativo;
@@ -88,6 +94,7 @@ Sin autenticación todavía: rutas admin pueden quedar preparadas pero se proteg
 ## Etapa 4 — Catálogo: productos
 
 Objetivo:
+
 - módulo products;
 - CRUD;
 - imágenes;
@@ -105,12 +112,14 @@ Objetivo:
 ## Etapa 5 — Personalización
 
 Objetivo:
+
 - definir el contrato de `personalizationConfig`;
 - validar configuración de producto;
 - validar payload de personalización;
 - tests unitarios de reglas críticas.
 
 Casos:
+
 - campo requerido;
 - maxLength;
 - tipo text/tel;
@@ -124,6 +133,7 @@ Casos:
 ## Etapa 6 — Shipping abstraction
 
 Objetivo:
+
 - crear módulo shipping;
 - `ShippingProvider` interface;
 - DTO de cotización;
@@ -139,6 +149,7 @@ No integrar un proveedor real hasta decidir cuál se utilizará.
 ## Etapa 7 — Creación de órdenes / checkout
 
 Objetivo:
+
 - `POST /checkout`;
 - cargar productos desde DB;
 - ignorar precios del frontend;
@@ -156,12 +167,14 @@ Todavía sin Mercado Pago real.
 
 ---
 
-## Etapa 8 — Mercado Pago
+## Etapa 8 — Mercado Pago (Checkout Pro vía Orders API)
 
 Objetivo:
-- SDK/API Mercado Pago;
-- crear preferencia;
-- asociar preferenceId;
+
+- SDK oficial `mercadopago` (solo backend);
+- crear order de Mercado Pago (`POST /v1/orders`, Checkout Pro);
+- crear `Payment` local `PENDING` y asociar `providerOrderId`;
+- devolver `checkout_url` en la respuesta de `POST /checkout`;
 - URLs success/failure/pending;
 - no marcar pago como aprobado desde redirect.
 
@@ -172,6 +185,7 @@ Objetivo:
 ## Etapa 9 — Webhook e idempotencia
 
 Objetivo:
+
 - endpoint webhook;
 - verificar evento;
 - `PaymentEvent`;
@@ -191,6 +205,7 @@ Esta es una de las etapas más críticas.
 ## Etapa 10 — Auth administrativa
 
 Objetivo:
+
 - login admin;
 - hash de contraseña;
 - JWT;
@@ -207,6 +222,7 @@ No crear registro público.
 ## Etapa 11 — Gestión de pedidos
 
 Objetivo:
+
 - listar pedidos;
 - detalle;
 - filtros por estado/fecha;
@@ -221,6 +237,7 @@ Objetivo:
 ## Etapa 12 — Store settings
 
 Objetivo:
+
 - WhatsApp;
 - redes sociales;
 - email;
@@ -234,6 +251,7 @@ Objetivo:
 ## Etapa 13 — Frontend público
 
 Objetivo:
+
 - Next.js + Tailwind;
 - home;
 - catálogo;
@@ -250,6 +268,7 @@ Todavía sin checkout completo.
 ## Etapa 14 — Carrito + personalización
 
 Objetivo:
+
 - formulario dinámico desde `personalizationConfig`;
 - carrito localStorage;
 - editar/eliminar ítems;
@@ -263,6 +282,7 @@ Objetivo:
 ## Etapa 15 — Checkout + envío
 
 Objetivo:
+
 - datos del comprador;
 - dirección;
 - cotización;
@@ -277,6 +297,7 @@ Objetivo:
 ## Etapa 16 — Pago y resultados
 
 Objetivo:
+
 - redirección Mercado Pago;
 - páginas success/failure/pending;
 - success no afirma pago sin confirmación del backend;
@@ -289,6 +310,7 @@ Objetivo:
 ## Etapa 17 — Panel admin frontend
 
 Objetivo:
+
 - login;
 - productos;
 - categorías;
@@ -304,6 +326,7 @@ Objetivo:
 ## Etapa 18 — Proveedor real de envíos
 
 Objetivo:
+
 - reemplazar mock por adapter real;
 - timeouts;
 - errores externos;
@@ -319,6 +342,7 @@ Solo puede comenzar cuando se conozca el proveedor.
 ## Etapa 19 — Hardening y tests críticos
 
 Prioridad:
+
 - checkout;
 - cálculo de totales;
 - personalización;
@@ -329,6 +353,7 @@ Prioridad:
 - errores de integraciones.
 
 Agregar:
+
 - rate limiting;
 - Helmet;
 - logging;
@@ -341,6 +366,7 @@ Agregar:
 ## Etapa 20 — Deploy
 
 Objetivo:
+
 - PostgreSQL producción;
 - API;
 - frontend;
@@ -369,6 +395,7 @@ Cada prompt debe incluir únicamente:
 ```
 
 Evitar pegar en cada conversación:
+
 - toda la arquitectura;
 - todo el schema;
 - etapas futuras;

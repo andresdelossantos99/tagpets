@@ -31,6 +31,7 @@ La personalización es crítica. Nunca debe perderse entre producto, carrito, ch
 ## 3. Stack acordado
 
 ### Frontend
+
 - Next.js
 - TypeScript
 - Tailwind CSS
@@ -39,6 +40,7 @@ La personalización es crítica. Nunca debe perderse entre producto, carrito, ch
 - Zod para validaciones de formularios cuando aporte valor
 
 ### Backend
+
 - Node.js
 - TypeScript
 - NestJS
@@ -47,11 +49,13 @@ La personalización es crítica. Nunca debe perderse entre producto, carrito, ch
 - PostgreSQL
 
 ### Integraciones
+
 - Mercado Pago como primera pasarela
 - Proveedor de envíos: por definir
 - Imágenes: proveedor externo por definir; inicialmente se trabajará con URLs
 
 ### Deploy
+
 - Frontend: Vercel
 - Backend: proveedor Node compatible
 - PostgreSQL: servicio administrado
@@ -166,8 +170,8 @@ Flujo:
 5. Backend valida stock, personalización y envío.
 6. Backend calcula subtotal, envío y total.
 7. Backend crea una orden `PENDING_PAYMENT`.
-8. Backend crea la preferencia de Mercado Pago.
-9. Usuario paga en Mercado Pago.
+8. Backend crea la order de Mercado Pago (Checkout Pro vía Orders API) y obtiene el `checkout_url`.
+9. Usuario es redirigido al `checkout_url` y paga en Mercado Pago.
 10. Webhook confirma el pago.
 11. Backend actualiza la orden y el stock.
 
@@ -244,11 +248,13 @@ Cuando trabajes sobre este proyecto:
 8. Mantené TypeScript estricto.
 9. No generes explicaciones largas.
 10. Al terminar, respondé únicamente con:
-   - archivos creados/modificados;
-   - resumen breve;
-   - comandos que debo ejecutar;
-   - variables de entorno nuevas;
-   - pruebas manuales para verificar la etapa.
+
+- archivos creados/modificados;
+- resumen breve;
+- comandos que debo ejecutar;
+- variables de entorno nuevas;
+- pruebas manuales para verificar la etapa.
+
 11. Si una decisión importante no está definida, detenete y hacé una sola pregunta concreta.
 12. No inventes credenciales, URLs, IDs de proveedores ni valores de negocio.
 

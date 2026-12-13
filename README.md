@@ -33,8 +33,8 @@ Decisiones de arquitectura relevantes:
 
 - **Guest checkout**: no existe módulo de usuarios de cliente en el MVP; solo los administradores se autentican.
 - **Carrito en el frontend**: se arma y persiste en `localStorage`. El backend nunca confía en precios, totales, stock ni costos enviados por el cliente: siempre los recalcula y valida contra la base de datos.
-- **Checkout centralizado**: `POST /checkout` orquesta validación de productos, stock y personalización, cálculo de subtotal y envío, y creación de la orden junto con la preferencia de pago.
-- **Pagos con Mercado Pago (Checkout Pro)**: el webhook es la fuente confiable para confirmar el estado del pago; el redirect por sí solo no confirma una compra.
+- **Checkout centralizado**: `POST /checkout` orquesta validación de productos, stock y personalización, cálculo de subtotal y envío, creación de la orden y creación de la order de pago en Mercado Pago (`checkout_url`).
+- **Pagos con Mercado Pago (Checkout Pro vía Orders API)**: el webhook es la fuente confiable ...
 - **Envíos desacoplados**: se define una interfaz `ShippingProvider` para no acoplar el dominio a un proveedor de logística concreto.
 - **Sin infraestructura innecesaria**: no se incorporan Docker, Redis, colas externas, microservicios, GraphQL, CQRS, Kafka, RabbitMQ ni Kubernetes salvo que una necesidad real lo justifique.
 

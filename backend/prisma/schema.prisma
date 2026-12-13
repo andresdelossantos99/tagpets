@@ -161,8 +161,8 @@ model Payment {
   orderId           String          @db.Uuid
   order             Order           @relation(fields: [orderId], references: [id])
   provider          PaymentProvider
+  providerOrderId   String?         @unique
   providerPaymentId String?         @unique
-  preferenceId      String?
   status            PaymentStatus
   amount            Decimal         @db.Decimal(12, 2)
   currency          String          @default("ARS")

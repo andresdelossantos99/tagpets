@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { OrderStatus, PaymentStatus } from '../generated/prisma/enums';
@@ -66,6 +67,7 @@ export class OrdersService {
     private readonly productsService: ProductsService,
     private readonly personalization: ProductPersonalizationService,
     private readonly shippingService: ShippingService,
+    private readonly paymentsService: PaymentsService,
   ) {}
 
   async checkout(dto: CheckoutDto) {
@@ -89,7 +91,7 @@ export class OrdersService {
     const shippingCost = new Prisma.Decimal(shippingOption.cost);
     const total = subtotal.plus(shippingCost);
 
-    return this.prisma.$transaction((tx) =>
+    const order = await this.prisma.$transaction((tx) =>
       tx.order.create({
         data: {
           orderNumber: this.generateOrderNumber(),
@@ -117,6 +119,10 @@ export class OrdersService {
         select: ORDER_RESPONSE_SELECT,
       }),
     );
+
+    const payment = await this.paymentsService.createCheckoutPayment(order);
+
+    return { order, payment };
   }
 
   private resolveLines(

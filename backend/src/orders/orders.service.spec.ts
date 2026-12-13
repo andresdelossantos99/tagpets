@@ -2,20 +2,34 @@ jest.mock('../prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
 }));
 
+jest.mock('../payments/payments.service', () => ({
+  PaymentsService: class PaymentsService {},
+}));
+
 import {
+  BadGatewayException,
   BadRequestException,
   InternalServerErrorException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { PaymentsService } from '../payments/payments.service';
+import type { CheckoutPaymentData } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
-import { OrderStatus, PaymentStatus } from '../generated/prisma/enums';
+import {
+  OrderStatus,
+  PaymentProvider,
+  PaymentStatus,
+} from '../generated/prisma/enums';
 import { ProductPersonalizationService } from '../products/product-personalization.service';
 import {
   ProductsService,
   type ProductForCheckout,
 } from '../products/products.service';
-import type { ShippingOption } from '../shipping/shipping-provider.interface';
+import type {
+  ShippingOption,
+  ShippingQuoteInput,
+} from '../shipping/shipping-provider.interface';
 import { ShippingService } from '../shipping/shipping.service';
 import { CheckoutDto } from './dto/checkout.dto';
 import { OrdersService } from './orders.service';
@@ -72,26 +86,60 @@ describe('OrdersService', () => {
     ],
   };
 
-  const txMock = {
-    order: {
-      create: jest.fn<
-        Promise<{ id: string; orderNumber: string }>,
-        [{ data: CreatedOrderData }]
-      >(),
-    },
-    product: { update: jest.fn(), updateMany: jest.fn() },
-    payment: { create: jest.fn() },
+  const createdOrder = { id: 'order-1', orderNumber: 'ORD-TEST' };
+
+  const checkoutPayment: CheckoutPaymentData = {
+    provider: PaymentProvider.MERCADO_PAGO,
+    providerOrderId: 'ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9',
+    checkoutUrl:
+      'https://www.mercadopago.com.ar/checkout/v1/redirect?order_id=ORDTST01',
   };
-  const prismaMock = {
-    $transaction: jest.fn(),
-    order: { create: jest.fn() },
+
+  const txOrderCreate = jest.fn<
+    Promise<unknown>,
+    [{ data: CreatedOrderData }]
+  >();
+
+  const txMock = {
+    order: { create: txOrderCreate, update: jest.fn(), delete: jest.fn() },
     product: { update: jest.fn(), updateMany: jest.fn() },
     payment: { create: jest.fn() },
   };
 
-  const productsServiceMock = { findForCheckout: jest.fn() };
-  const personalizationMock = { validateStoredPayload: jest.fn() };
-  const shippingMock = { quote: jest.fn() };
+  type TransactionCallback = (tx: typeof txMock) => Promise<unknown>;
+
+  const transactionMock = jest.fn<Promise<unknown>, [TransactionCallback]>();
+
+  const prismaMock = {
+    $transaction: transactionMock,
+    order: { create: jest.fn(), update: jest.fn(), delete: jest.fn() },
+    product: { update: jest.fn(), updateMany: jest.fn() },
+    payment: { create: jest.fn() },
+  };
+
+  const findForCheckoutMock = jest.fn<
+    Promise<ProductForCheckout[]>,
+    [string[]]
+  >();
+  const validateStoredPayloadMock = jest.fn<
+    Record<string, string> | undefined,
+    [unknown, unknown]
+  >();
+  const quoteMock = jest.fn<Promise<ShippingOption[]>, [ShippingQuoteInput]>();
+  const createCheckoutPaymentMock = jest.fn<
+    Promise<CheckoutPaymentData>,
+    [unknown]
+  >();
+
+  const productsServiceMock = { findForCheckout: findForCheckoutMock };
+  const personalizationMock = {
+    validateStoredPayload: validateStoredPayloadMock,
+  };
+  const shippingMock = { quote: quoteMock };
+  const paymentsMock = { createCheckoutPayment: createCheckoutPaymentMock };
+
+  let insideTransaction = false;
+  let paymentCalledInsideTransaction: boolean | undefined;
 
   const shippingOptions: ShippingOption[] = [
     {
@@ -110,6 +158,11 @@ describe('OrdersService', () => {
       currency: 'ARS',
       estimatedDeliveryDays: 2,
     },
+  ];
+
+  const invalidShippingSelections: Array<[string, Partial<CheckoutDto>]> = [
+    ['service inexistente', { shippingService: 'inexistente' }],
+    ['provider inexistente', { shippingProvider: 'otro-proveedor' }],
   ];
 
   function buildProduct(
@@ -147,7 +200,7 @@ describe('OrdersService', () => {
   }
 
   function getCreatedOrderData(): CreatedOrderData {
-    const [args] = txMock.order.create.mock.calls[0];
+    const [args] = txOrderCreate.mock.calls[0];
 
     return args.data;
   }
@@ -155,16 +208,25 @@ describe('OrdersService', () => {
   beforeEach(async () => {
     jest.resetAllMocks();
 
-    productsServiceMock.findForCheckout.mockResolvedValue([buildProduct()]);
-    personalizationMock.validateStoredPayload.mockReturnValue(undefined);
-    shippingMock.quote.mockResolvedValue(shippingOptions);
-    txMock.order.create.mockResolvedValue({
-      id: 'order-1',
-      orderNumber: 'ORD-TEST',
+    insideTransaction = false;
+    paymentCalledInsideTransaction = undefined;
+
+    findForCheckoutMock.mockResolvedValue([buildProduct()]);
+    validateStoredPayloadMock.mockReturnValue(undefined);
+    quoteMock.mockResolvedValue(shippingOptions);
+    txOrderCreate.mockResolvedValue(createdOrder);
+    transactionMock.mockImplementation(async (callback) => {
+      insideTransaction = true;
+      try {
+        return await callback(txMock);
+      } finally {
+        insideTransaction = false;
+      }
     });
-    prismaMock.$transaction.mockImplementation(
-      (callback: (tx: typeof txMock) => Promise<unknown>) => callback(txMock),
-    );
+    createCheckoutPaymentMock.mockImplementation(() => {
+      paymentCalledInsideTransaction = insideTransaction;
+      return Promise.resolve(checkoutPayment);
+    });
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -176,6 +238,7 @@ describe('OrdersService', () => {
           useValue: personalizationMock,
         },
         { provide: ShippingService, useValue: shippingMock },
+        { provide: PaymentsService, useValue: paymentsMock },
       ],
     }).compile();
 
@@ -186,13 +249,11 @@ describe('OrdersService', () => {
     it('carga los productos usando ProductsService', async () => {
       await service.checkout(buildDto());
 
-      expect(productsServiceMock.findForCheckout).toHaveBeenCalledWith([
-        PRODUCT_A,
-      ]);
+      expect(findForCheckoutMock).toHaveBeenCalledWith([PRODUCT_A]);
     });
 
     it('no crea la orden si falta algún producto', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([buildProduct()]);
+      findForCheckoutMock.mockResolvedValue([buildProduct()]);
 
       await expect(
         service.checkout(
@@ -205,28 +266,24 @@ describe('OrdersService', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
-      expect(shippingMock.quote).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(quoteMock).not.toHaveBeenCalled();
     });
 
     it('no crea la orden si un producto está inactivo', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([
-        buildProduct({ active: false }),
-      ]);
+      findForCheckoutMock.mockResolvedValue([buildProduct({ active: false })]);
 
       await expect(service.checkout(buildDto())).rejects.toBeInstanceOf(
         BadRequestException,
       );
 
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
     });
   });
 
   describe('stock', () => {
     it('no crea la orden si el stock es insuficiente', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([
-        buildProduct({ stock: 1 }),
-      ]);
+      findForCheckoutMock.mockResolvedValue([buildProduct({ stock: 1 })]);
 
       await expect(
         service.checkout(
@@ -234,13 +291,11 @@ describe('OrdersService', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
     });
 
     it('suma las quantities del mismo productId antes de validar el stock (stock 5, 3 + 3)', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([
-        buildProduct({ stock: 5 }),
-      ]);
+      findForCheckoutMock.mockResolvedValue([buildProduct({ stock: 5 })]);
 
       await expect(
         service.checkout(
@@ -261,13 +316,11 @@ describe('OrdersService', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
     });
 
     it('permite productId repetido cuando el stock total alcanza', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([
-        buildProduct({ stock: 6 }),
-      ]);
+      findForCheckoutMock.mockResolvedValue([buildProduct({ stock: 6 })]);
 
       await expect(
         service.checkout(
@@ -280,14 +333,12 @@ describe('OrdersService', () => {
         ),
       ).resolves.toBeDefined();
 
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+      expect(transactionMock).toHaveBeenCalledTimes(1);
     });
 
     it('conserva los items repetidos como OrderItems separados', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([
-        buildProduct({ stock: 6 }),
-      ]);
-      personalizationMock.validateStoredPayload
+      findForCheckoutMock.mockResolvedValue([buildProduct({ stock: 6 })]);
+      validateStoredPayloadMock
         .mockReturnValueOnce({ petName: 'Milo' })
         .mockReturnValueOnce({ petName: 'Luna' });
 
@@ -325,7 +376,7 @@ describe('OrdersService', () => {
         stock: 10,
         personalizationConfig: storedConfig,
       });
-      productsServiceMock.findForCheckout.mockResolvedValue([product]);
+      findForCheckoutMock.mockResolvedValue([product]);
 
       await service.checkout(
         buildDto({
@@ -344,25 +395,27 @@ describe('OrdersService', () => {
         }),
       );
 
-      expect(personalizationMock.validateStoredPayload).toHaveBeenCalledTimes(
-        2,
-      );
-      expect(personalizationMock.validateStoredPayload).toHaveBeenNthCalledWith(
+      expect(validateStoredPayloadMock).toHaveBeenCalledTimes(2);
+      expect(validateStoredPayloadMock).toHaveBeenNthCalledWith(
         1,
         storedConfig,
-        { petName: 'Milo' },
+        {
+          petName: 'Milo',
+        },
       );
-      expect(personalizationMock.validateStoredPayload).toHaveBeenNthCalledWith(
+      expect(validateStoredPayloadMock).toHaveBeenNthCalledWith(
         2,
         storedConfig,
-        { petName: 'Luna' },
+        {
+          petName: 'Luna',
+        },
       );
     });
 
     it('persiste el resultado validado y no el objeto original enviado', async () => {
       const original = { petName: 'Milo', extra: 'no-validado' };
       const validated = { petName: 'Milo' };
-      personalizationMock.validateStoredPayload.mockReturnValue(validated);
+      validateStoredPayloadMock.mockReturnValue(validated);
 
       await service.checkout(
         buildDto({
@@ -379,7 +432,7 @@ describe('OrdersService', () => {
     });
 
     it('no crea la orden si la personalización es inválida', async () => {
-      personalizationMock.validateStoredPayload.mockImplementation(() => {
+      validateStoredPayloadMock.mockImplementation(() => {
         throw new BadRequestException('El campo "petName" es requerido');
       });
 
@@ -387,12 +440,12 @@ describe('OrdersService', () => {
         BadRequestException,
       );
 
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
-      expect(shippingMock.quote).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(quoteMock).not.toHaveBeenCalled();
     });
 
     it('usa Prisma.DbNull cuando no hay personalización', async () => {
-      personalizationMock.validateStoredPayload.mockReturnValue(undefined);
+      validateStoredPayloadMock.mockReturnValue(undefined);
 
       await service.checkout(buildDto());
 
@@ -402,7 +455,7 @@ describe('OrdersService', () => {
     });
 
     it('usa Prisma.DbNull cuando el resultado validado no contiene ningún campo', async () => {
-      personalizationMock.validateStoredPayload.mockReturnValue({});
+      validateStoredPayloadMock.mockReturnValue({});
 
       await service.checkout(buildDto());
 
@@ -422,7 +475,7 @@ describe('OrdersService', () => {
     });
 
     it('calcula lineTotal con Decimal sin errores de punto flotante', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([
+      findForCheckoutMock.mockResolvedValue([
         buildProduct({ price: new Prisma.Decimal('0.10') }),
       ]);
 
@@ -437,7 +490,7 @@ describe('OrdersService', () => {
     });
 
     it('calcula el subtotal como suma de todos los lineTotal', async () => {
-      productsServiceMock.findForCheckout.mockResolvedValue([
+      findForCheckoutMock.mockResolvedValue([
         buildProduct({ id: PRODUCT_A, price: new Prisma.Decimal('1999.99') }),
         buildProduct({
           id: PRODUCT_B,
@@ -485,7 +538,7 @@ describe('OrdersService', () => {
         }),
       );
 
-      expect(shippingMock.quote).toHaveBeenCalledWith({
+      expect(quoteMock).toHaveBeenCalledWith({
         postalCode: '9103',
         items: [{ productId: PRODUCT_A, quantity: 2 }],
       });
@@ -494,28 +547,23 @@ describe('OrdersService', () => {
     it('vuelve a cotizar aunque el frontend haya elegido provider y service', async () => {
       await service.checkout(buildDto({ shippingService: 'express' }));
 
-      expect(shippingMock.quote).toHaveBeenCalledTimes(1);
+      expect(quoteMock).toHaveBeenCalledTimes(1);
       expect(getCreatedOrderData().shippingService).toBe('express');
     });
 
-    it.each([
-      ['service inexistente', { shippingService: 'inexistente' }],
-      ['provider inexistente', { shippingProvider: 'otro-proveedor' }],
-    ])(
+    it.each(invalidShippingSelections)(
       'falla si la opción elegida no aparece en la nueva cotización (%s)',
       async (_label, overrides) => {
         await expect(
           service.checkout(buildDto(overrides)),
         ).rejects.toBeInstanceOf(BadRequestException);
 
-        expect(prismaMock.$transaction).not.toHaveBeenCalled();
+        expect(transactionMock).not.toHaveBeenCalled();
       },
     );
 
     it('usa el costo de la opción real retornada por ShippingService', async () => {
-      shippingMock.quote.mockResolvedValue([
-        { ...shippingOptions[0], cost: '1234.50' },
-      ]);
+      quoteMock.mockResolvedValue([{ ...shippingOptions[0], cost: '1234.50' }]);
 
       await service.checkout(buildDto());
 
@@ -531,10 +579,10 @@ describe('OrdersService', () => {
     it('ejecuta la creación dentro de prisma.$transaction usando el cliente transaccional', async () => {
       const result = await service.checkout(buildDto());
 
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
-      expect(txMock.order.create).toHaveBeenCalledTimes(1);
+      expect(transactionMock).toHaveBeenCalledTimes(1);
+      expect(txOrderCreate).toHaveBeenCalledTimes(1);
       expect(prismaMock.order.create).not.toHaveBeenCalled();
-      expect(result).toEqual({ id: 'order-1', orderNumber: 'ORD-TEST' });
+      expect(result.order).toEqual(createdOrder);
     });
 
     it('crea la Order con estados iniciales, moneda, país y datos del comprador', async () => {
@@ -574,7 +622,7 @@ describe('OrdersService', () => {
       expect(txMock.product.updateMany).not.toHaveBeenCalled();
     });
 
-    it('no crea ningún Payment', async () => {
+    it('no crea ningún Payment desde OrdersService (lo hace PaymentsService)', async () => {
       await service.checkout(buildDto());
 
       expect(prismaMock.payment.create).not.toHaveBeenCalled();
@@ -582,33 +630,87 @@ describe('OrdersService', () => {
     });
   });
 
+  describe('pago con Mercado Pago', () => {
+    it('llama a PaymentsService después de crear la Order local, recibiendo la Order persistida', async () => {
+      await service.checkout(buildDto());
+
+      expect(createCheckoutPaymentMock).toHaveBeenCalledTimes(1);
+      expect(createCheckoutPaymentMock).toHaveBeenCalledWith(createdOrder);
+
+      const orderCreatedAt = txOrderCreate.mock.invocationCallOrder[0];
+      const paymentStartedAt =
+        createCheckoutPaymentMock.mock.invocationCallOrder[0];
+
+      expect(orderCreatedAt).toBeLessThan(paymentStartedAt);
+    });
+
+    it('no llama a PaymentsService desde dentro de la transacción de base de datos', async () => {
+      await service.checkout(buildDto());
+
+      expect(paymentCalledInsideTransaction).toBe(false);
+    });
+
+    it('devuelve la orden local junto con los datos de checkout del pago', async () => {
+      const result = await service.checkout(buildDto());
+
+      expect(result).toEqual({ order: createdOrder, payment: checkoutPayment });
+    });
+
+    it('no llama a PaymentsService si las validaciones previas fallan', async () => {
+      findForCheckoutMock.mockResolvedValue([buildProduct({ stock: 0 })]);
+
+      await expect(service.checkout(buildDto())).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+
+      expect(createCheckoutPaymentMock).not.toHaveBeenCalled();
+    });
+
+    it('si PaymentsService falla, propaga el error y la Order local no se modifica ni se toca el stock', async () => {
+      createCheckoutPaymentMock.mockRejectedValue(
+        new BadGatewayException('No se pudo iniciar el pago'),
+      );
+
+      await expect(service.checkout(buildDto())).rejects.toBeInstanceOf(
+        BadGatewayException,
+      );
+
+      expect(txOrderCreate).toHaveBeenCalledTimes(1);
+      expect(txMock.order.update).not.toHaveBeenCalled();
+      expect(txMock.order.delete).not.toHaveBeenCalled();
+      expect(prismaMock.order.update).not.toHaveBeenCalled();
+      expect(prismaMock.order.delete).not.toHaveBeenCalled();
+      expect(prismaMock.product.update).not.toHaveBeenCalled();
+      expect(prismaMock.product.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('propagación de errores inesperados', () => {
     it('propaga los errores de ProductsService', async () => {
-      productsServiceMock.findForCheckout.mockRejectedValue(
-        new Error('db caída'),
-      );
+      findForCheckoutMock.mockRejectedValue(new Error('db caída'));
 
       await expect(service.checkout(buildDto())).rejects.toThrow('db caída');
     });
 
     it('propaga los errores de ShippingService sin convertirlos en BadRequest', async () => {
-      shippingMock.quote.mockRejectedValue(new Error('shipping caído'));
+      quoteMock.mockRejectedValue(new Error('shipping caído'));
 
       const promise = service.checkout(buildDto());
 
       await expect(promise).rejects.toThrow('shipping caído');
       await expect(promise).rejects.not.toBeInstanceOf(BadRequestException);
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
     });
 
     it('propaga los errores de la transacción de Prisma', async () => {
-      prismaMock.$transaction.mockRejectedValue(new Error('tx fallida'));
+      transactionMock.mockRejectedValue(new Error('tx fallida'));
 
       await expect(service.checkout(buildDto())).rejects.toThrow('tx fallida');
+      expect(createCheckoutPaymentMock).not.toHaveBeenCalled();
     });
 
     it('propaga InternalServerErrorException por configuración persistida corrupta', async () => {
-      personalizationMock.validateStoredPayload.mockImplementation(() => {
+      validateStoredPayloadMock.mockImplementation(() => {
         throw new InternalServerErrorException(
           'La configuración de personalización del producto es inválida',
         );
@@ -618,7 +720,7 @@ describe('OrdersService', () => {
         InternalServerErrorException,
       );
 
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
     });
   });
 });
